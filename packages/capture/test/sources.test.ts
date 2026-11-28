@@ -206,3 +206,67 @@ describe("listSources", () => {
     expect(await listSources("win32", { env, run: fakeRunner({}) })).toEqual([{ id: "display:0", kind: "display", name: "Display 1 (main)" }]);
   });
 });
+describe("parseDshowAudioDevices: devices with several media types", () => {
+  // Recent ffmpeg output on Windows, with CRLF line endings.
+  const recent = [
+    '[dshow @ 000001c5a1b2c3d0] "Integrated Camera" (video)',
+    '[dshow @ 000001c5a1b2c3d0]   Alternative name "@device_pnp_\\\\?\\usb#vid_04f2&pid_b6dd&mi_00#6&1a2b3c4d&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global"',
+    '[dshow @ 000001c5a1b2c3d0] "Cam Link 4K" (audio, video)',
+    '[dshow @ 000001c5a1b2c3d0]   Alternative name "@device_pnp_\\\\?\\usb#vid_0fd9&pid_0066&mi_00#7&2b3c4d5e&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global"',
+    '[dshow @ 000001c5a1b2c3d0] "HD Capture Card" (video, audio)',
+    '[dshow @ 000001c5a1b2c3d0] "Virtual Device" (unknown)',
+    '[dshow @ 000001c5a1b2c3d0] "Empty Filter" (none)',
+    '[dshow @ 000001c5a1b2c3d0] "Microphone (Realtek(R) Audio)" (audio)',
+    '[dshow @ 000001c5a1b2c3d0]   Alternative name "@device_cm_{33D9A762-90C8-11D0-BD43-00A0C911CE86}\\wave_{1A2B3C4D-0000-0000-0000-000000000000}"',
+    "dummy: Immediate exit requested",
+  ].join("\r\n");
+
+  it("lists devices whose media types include audio, in either order", () => {
+    expect(parseDshowAudioDevices(recent)).toEqual([
+      "Cam Link 4K",
+      "HD Capture Card",
+      "Microphone (Realtek(R) Audio)",
+    ]);
+  });
+
+  it("does not list video-only, unknown or none devices", () => {
+    const names = parseDshowAudioDevices(recent);
+    expect(names).not.toContain("Integrated Camera");
+    expect(names).not.toContain("Virtual Device");
+    expect(names).not.toContain("Empty Filter");
+  });
+
+  it("never returns Alternative name entries", () => {
+    for (const name of parseDshowAudioDevices(recent)) {
+      expect(name.startsWith("@device_")).toBe(false);
+    }
+  });
+
+  it("accepts extra spaces around the media types", () => {
+    const spaced = '[dshow @ 0000] "Cam Link 4K"  ( audio ,video )\r\n';
+    expect(parseDshowAudioDevices(spaced)).toEqual(["Cam Link 4K"]);
+  });
+
+  it("still reads the legacy section-based format", () => {
+    const legacy = [
+      "[dshow @ 0000000000a1b2c3] DirectShow video devices (some may be both video and audio devices)",
+      '[dshow @ 0000000000a1b2c3]  "Integrated Camera"',
+      '[dshow @ 0000000000a1b2c3]     Alternative name "@device_pnp_\\\\?\\usb#vid_04f2"',
+      "[dshow @ 0000000000a1b2c3] DirectShow audio devices",
+      '[dshow @ 0000000000a1b2c3]  "Microphone (Realtek(R) Audio)"',
+      '[dshow @ 0000000000a1b2c3]     Alternative name "@device_cm_{33D9A762-90C8-11D0-BD43-00A0C911CE86}\\wave_{1A2B}"',
+    ].join("\r\n");
+    expect(parseDshowAudioDevices(legacy)).toEqual(["Microphone (Realtek(R) Audio)"]);
+  });
+  
+  it("reads real ffmpeg 9.1 output from Windows 11 (in#0 prefix, no video devices)", () => {
+    const real = [
+      "[in#0 @ 0000021e7816fd00] Could not enumerate video devices (or none found).",
+      '[in#0 @ 0000021e7816fd00] "Microphone Array (Realtek(R) Audio)" (audio)',
+      '[in#0 @ 0000021e7816fd00]   Alternative name "@device_cm_{33D9A762-90C8-11D0-BD43-00A0C911CE86}\\wave_{B82FD78D-458F-4465-B4B1-CD1DD756FBE0}"',
+      "Error opening input file dummy.",
+    ].join("\r\n");
+    expect(parseDshowAudioDevices(real)).toEqual(["Microphone Array (Realtek(R) Audio)"]);
+  });
+});
+

@@ -178,9 +178,11 @@ export function parseDshowAudioDevices(text: string): string[] {
     if (/DirectShow audio devices/i.test(line)) legacyAudio = true;
     else if (/DirectShow video devices/i.test(line)) legacyAudio = false;
     if (/Alternative name/i.test(line)) continue;
-    const tagged = /\]\s+"(.+)"\s+\((audio|video|none)\)\s*$/.exec(line);
+    // Recent ffmpeg lists every media type of a device: (audio), (audio, video), (unknown), (none).
+    const tagged = /\]\s+"(.+)"\s+\(([^()"]*)\)\s*$/.exec(line);
     if (tagged) {
-      if (tagged[2] === "audio") out.push(tagged[1]);
+      const types = tagged[2].split(",").map((t) => t.trim().toLowerCase());
+      if (types.includes("audio")) out.push(tagged[1]);
       continue;
     }
     const legacy = /\]\s+"(.+)"\s*$/.exec(line);
